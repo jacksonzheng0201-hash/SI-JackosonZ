@@ -63,10 +63,11 @@
             <span class="landscape-caption" id="landscape-caption">Imagine what a little care can grow.</span>
           </div>
           <div class="growth-detail">
-            <div class="progress-heading"><div><span id="goal-label">Your first goal is waiting</span><p id="goal-count">Plant a goal below to start your story.</p></div><span class="progress-percent" id="progress-percent">0<span>%</span></span></div>
-            <progress id="growth-progress" max="100" value="0" aria-label="Progress toward your goal">0%</progress>
+            <div class="progress-heading"><div><span id="goal-label">Your first goal is waiting</span><p id="goal-count">Plant a goal below to start your story.</p></div></div>
+            <div id="growth-progress" class="growth-progress" role="progressbar" aria-label="Progress toward your goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="growth-progress-fill" class="growth-progress-fill"></span></div>
             <ol class="milestones" aria-label="Tree growth milestones"><li data-milestone="20"><span></span>20%<small>Sprout</small></li><li data-milestone="40"><span></span>40%<small>Seedling</small></li><li data-milestone="60"><span></span>60%<small>Sapling</small></li><li data-milestone="80"><span></span>80%<small>Growing</small></li><li data-milestone="100"><span></span>100%<small>Full bloom</small></li></ol>
             <p class="honest-note">A symbolic tree. Your recorded actions, not a verified climate measurement.</p>
+            <p class="uplift-note" id="uplift-note">Every big change starts with one small choice. You can take the first one today.</p>
           </div>
         </article>
         <article class="goal-card" id="goal-card">
@@ -91,17 +92,23 @@
           <div class="prompt-options" id="prompt-options"><span class="sample-label">NOT SURE WHAT TO ASK?</span><button type="button" data-prompt="What is one safe first step for my goal?">What’s one safe first step? <span>↗</span></button><button type="button" data-prompt="Why is reusing bags helpful, and can plastic bags go in the recycling bin?">What should I do with plastic bags? <span>↗</span></button></div>
           <form id="chat-form"><label for="question" class="sr-only">Ask your green guide</label><div class="composer"><textarea id="question" rows="3" maxlength="600" placeholder="Ask about your goal…" aria-describedby="privacy-notice" required></textarea><div class="composer-bottom"><span id="char-count">0 / 600</span><button type="submit" id="ask-button" aria-label="Send question with check mark" disabled><span id="ask-label">Ask guide</span><svg class="icon"><use href="#i-check"/></svg></button></div></div><p class="privacy-notice" id="privacy-notice"><svg class="icon small"><use href="#i-shield"/></svg><span>No names, addresses, school names, or secrets. One warning; a second closes this AI space.</span></p></form>
           <div id="chat-feedback" class="chat-feedback" role="alert" hidden></div>
-          <details class="privacy-details"><summary>What gets sent to the AI?</summary><p>Only your question, goal, and progress go through this computer’s server to OpenAI when you press the check mark. Chats are not saved by this app. OpenAI may keep service logs under its own policies. Our checks can miss personal details, so don’t include them.</p><p>The API key stays on the server. No accounts, camera, location access, or tracking tools are used here.</p></details>
+          <details class="privacy-details"><summary>What gets sent to the AI?</summary><p>Only your question, goal, and progress go through the app’s private server to OpenAI when you press the check mark. Chats are not saved by this app. OpenAI may keep service logs under its own policies. Our checks can miss personal details, so don’t include them.</p><p>The API key stays on the server. No accounts, camera, location access, or tracking tools are used here.</p></details>
         </section>
         <section class="difference-card"><span class="mini-icon"><svg class="icon"><use href="#i-leaf"/></svg></span><div><p class="eyebrow">MORE THAN A RECYCLING LOOKUP</p><h3>Your goal. Your next step.</h3><p>Recycling guides tell you where things go. This garden connects your own goal, AI guidance, and a little visible progress.</p></div></section>
         <section class="safety-note"><svg class="icon"><use href="#i-shield"/></svg><div><h3>Good for the planet. Safe for you.</h3><p>Clean up with a trusted adult. Leave sharp or unknown trash alone. Check local recycling rules. Small, safe steps always come first.</p><button class="text-button" id="sources-button">The facts behind the garden <svg class="icon small"><use href="#i-arrow"/></svg></button></div></section>
       </aside>
     </div>
     <section class="shop-card" aria-labelledby="shop-title">
-      <div class="shop-heading"><span class="guide-mark shop-mark"><svg class="icon"><use href="#i-book"/></svg></span><div><p class="eyebrow">THE GROWTH SHOP</p><h2 id="shop-title">Rewards made of curiosity, not purchases</h2></div><span class="shop-state" id="shop-state">Locked</span></div>
-      <p class="shop-description" id="shop-description">A few short, exciting true stories are waiting. Your first fully grown tree opens the door.</p>
+      <div class="shop-heading"><span class="guide-mark shop-mark"><svg class="icon"><use href="#i-book"/></svg></span><div><p class="eyebrow">THE GROWTH SHOP</p><h2 id="shop-title">Read, learn, and collect eco comics</h2></div><span class="shop-state" id="shop-state">Locked</span></div>
+      <p class="shop-description" id="shop-description">Free true stories and little green comics are waiting. Your first fully grown tree opens the door.</p>
       <div class="article-shelf" id="article-shelf"></div>
-      <p class="shop-lock-note" id="shop-lock-note">The shop is a reward for finishing one goal. Keep going—one small action at a time.</p>
+      <p class="shop-lock-note" id="shop-lock-note">Finish one goal to open free articles and comics you can buy with earned leaves.</p>
+      <div class="comic-shop">
+        <div class="comic-shop-heading"><div><p class="eyebrow">ECO COMICS</p><h3>Turn safe progress into stories</h3></div><span class="leaf-balance" id="leaf-balance" aria-live="polite"></span></div>
+        <p class="comic-shop-note" id="comic-shop-note">Earn one leaf for each 10% of goal progress you record. Leaves are only for this shop—there is no real money, checkout, or account.</p>
+        <div class="comic-shelf" id="comic-shelf"></div>
+        <p class="comic-feedback" id="comic-feedback" role="status"></p>
+      </div>
     </section>
     <footer><span>De-Pollution <span class="footer-divider">/</span> A little less waste. A little more growth.</span><span>VERSION 01 <span class="footer-divider">·</span> STUDENT-BUILT, EARTH-MINDED</span></footer>
   </main>

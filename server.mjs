@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { askOpenAI, getAIConfig } from './openai.mjs';
+import { KeygenError } from './keygen.mjs';
 import { containsPersonalInformation, privacyMessage } from './public/privacy.js';
 import { goalTypes, validGoal } from './public/goals.js';
 
@@ -13,11 +14,15 @@ const staticFiles = new Map([
   ...['app', 'goals', 'storage', 'privacy', 'articles'].map(name => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
 ]);
-const unavailable = 'The AI could not answer. Please ask a trusted adult to check the key in .env, the model in NOTES.md, and your internet connection, then try again.';
+const unavailable = 'The AI could not answer. Please ask a trusted adult to check the MindDo sign-in settings in .env, the model in NOTES.md, and your internet connection, then try again.';
+const providerFailure = error => error instanceof KeygenError ? error.message : unavailable;
 const setupNeeded = missing => `The AI is switched off because ${missing} ${missing.includes(' and ') ? 'are' : 'is'} still empty. Ask a trusted adult to add the value, save that file, then refresh this page. Your question was not sent and nothing was charged.`;
 
-export function createApp({ projectRoot = root, ai = askOpenAI, configReader = getAIConfig } = {}) {
+export function createApp({ projectRoot = root, ai = askOpenAI, configReader = getAIConfig, env = process.env } = {}) {
+  const hosted = env.VERCEL === '1';
+  const hosts = new Set([env.VERCEL_URL, env.VERCEL_PROJECT_PRODUCTION_URL, env.VERCEL_BRANCH_URL].filter(Boolean).map(host => host.toLowerCase()));
   const sessions = new Map();
+  const keyLog = fix => console.error(`[minddo-fix] ${fix}`);
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -28,12 +33,15 @@ export function createApp({ projectRoot = root, ai = askOpenAI, configReader = g
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(value));
     };
-    const host = req.headers.host || '';
-    if (!/^(localhost|127\.0\.0\.1):\d+$/.test(host)) return json(403, { error: 'This app is available on this computer only.' });
-    const path = new URL(req.url, `http://${host}`).pathname;
+    const host = (req.headers.host || '').toLowerCase();
+    const allowedHost = hosted ? hosts.has(host) : /^(localhost|127\.0\.0\.1):\d+$/.test(host);
+    if (!allowedHost) return json(403, { error: hosted ? 'Please use this app’s Vercel website.' : 'This app is available on this computer only.' });
+    const origin = `${hosted ? 'https' : 'http'}://${host}`;
+    const path = new URL(req.url, origin).pathname;
+    const staticPath = path.startsWith('/public/') ? path.slice('/public'.length) : path;
     try {
-      if (req.method === 'GET' && staticFiles.has(path)) {
-        const [file, type] = staticFiles.get(path);
+      if (req.method === 'GET' && staticFiles.has(staticPath)) {
+        const [file, type] = staticFiles.get(staticPath);
         const body = await readFile(new URL(`public/${file}`, projectRoot));
         res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
         return res.end(body);
@@ -49,13 +57,13 @@ export function createApp({ projectRoot = root, ai = askOpenAI, configReader = g
           const id = randomUUID();
           session = { strikes: 0, busy: false, requests: 0, window: now, expires: now + 86400000 };
           sessions.set(id, session);
-          res.setHeader('Set-Cookie', `dp_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400`);
+          res.setHeader('Set-Cookie', `dp_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${hosted ? '; Secure' : ''}`);
         }
-        const config = configReader(projectRoot);
+        const config = await configReader(projectRoot);
         return json(200, { ready: config.ready, model: config.model, privacyStrikes: session.strikes });
       }
       if (req.method !== 'POST') return json(405, { error: 'That action is not available.' });
-      if (req.headers.origin !== `http://${host}`) return json(403, { error: 'Please use the De-Pollution page on this computer.' });
+      if (req.headers.origin !== origin) return json(403, { error: 'Please send your question from this De-Pollution website.' });
       if (!session) return json(401, { error: 'Please refresh the page and try again.' });
       if (path === '/api/privacy-warning') {
         session.strikes = Math.min(2, session.strikes + 1);
@@ -84,10 +92,16 @@ export function createApp({ projectRoot = root, ai = askOpenAI, configReader = g
       }
       if (now - session.window > 600000) { session.requests = 0; session.window = now; }
       if (session.requests >= 20) return json(429, { error: 'Let’s take a short break. You can ask again in about ten minutes.' });
-      const aiConfig = configReader(projectRoot);
+      const aiConfig = await configReader(projectRoot);
       if (!aiConfig.ready) {
-        const missing = [!aiConfig.key && 'the key in .env or PASTE-KEY-HERE.txt', !aiConfig.model && 'the model in NOTES.md'].filter(Boolean).join(' and ') || 'the AI setup';
-        return json(503, { error: setupNeeded(missing) });
+        if (!aiConfig.model && !aiConfig.keygenReady) {
+          if (aiConfig.keygenFix) keyLog(aiConfig.keygenFix);
+          return json(503, { error: `${setupNeeded('the model in NOTES.md')} ${aiConfig.keygenMessage}` });
+        }
+        const missing = !aiConfig.model ? 'the model in NOTES.md' : 'KEYGEN_URL or KEYGEN_TOKEN in .env';
+        if (aiConfig.keygenFix) keyLog(aiConfig.keygenFix);
+        const message = aiConfig.keygenReady || !aiConfig.keygenMessage ? setupNeeded(missing) : aiConfig.keygenMessage;
+        return json(503, { error: message });
       }
       if (session.busy) return json(429, { error: 'Your guide is already thinking. Please wait for its answer.' });
       session.busy = true;
@@ -107,8 +121,9 @@ export function createApp({ projectRoot = root, ai = askOpenAI, configReader = g
         if (!['goal', 'off_topic'].includes(result.classification)) return json(502, { error: 'The guide could not safely categorize that question. Please try asking about your goal again.' });
         if (containsPersonalInformation(result.answer)) return json(502, { error: 'The reply did not pass our privacy check. Please ask a different question without personal details.' });
         return json(200, { answer: result.answer, sources: result.sources, classification: result.classification });
-      } catch {
-        return json(503, { error: unavailable });
+      } catch (error) {
+        if (typeof error?.fix === 'string') keyLog(error.fix);
+        return json(503, { error: providerFailure(error) });
       } finally {
         session.busy = false;
       }
@@ -116,12 +131,14 @@ export function createApp({ projectRoot = root, ai = askOpenAI, configReader = g
       if (!res.headersSent) json(500, { error: 'Something went wrong. Please refresh the page and try again.' });
     }
   });
-  server.requestTimeout = 40000;
+  server.requestTimeout = 60000;
   return server;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createApp();
+const server = createApp();
+export default server;
+
+if (process.env.VERCEL !== '1' && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE'
       ? 'De-Pollution may already be running. Open http://127.0.0.1:4317 in your browser.'
@@ -130,6 +147,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   server.listen(4317, '127.0.0.1', () => {
     console.log('De-Pollution is running at http://127.0.0.1:4317');
-    console.log('Your API key stays on the server. Press Ctrl+C to stop.');
+    console.log('MindDo and OpenAI details stay on the server. Press Ctrl+C to stop.');
   });
 }
