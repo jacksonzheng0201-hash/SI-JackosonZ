@@ -154,6 +154,7 @@ test('common personal details are blocked and safe goal questions are allowed', 
 test('all shop articles are unique, linked, and ready for every goal', () => {
   const ids = articles.map(a => a.id);
   assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(articles.map(article => article.emoji), ['🛍️', '🥗', '🐦']);
   assert.deepEqual(Object.keys(goalTypes).map(featuredArticle), ['little-cleanup', 'bag-comeback', 'leftover-remix', 'leftover-remix', 'bag-comeback']);
   for (const article of articles) {
     assert.equal(article.category.length > 0, true);
@@ -163,6 +164,21 @@ test('all shop articles are unique, linked, and ready for every goal', () => {
     const url = new URL(article.source.url);
     assert.equal(url.protocol, 'https:');
     assert.ok(['www.epa.gov', 'marinedebris.noaa.gov'].includes(url.hostname));
+  }
+});
+
+test('every comic has three distinct local pictures with descriptive alternative text', async () => {
+  const pictures = comics.flatMap(comic => comic.panels.map(panel => panel.image));
+  assert.equal(pictures.length, 9);
+  assert.equal(new Set(pictures).size, 9);
+  for (const comic of comics) {
+    for (const panel of comic.panels) {
+      assert.match(panel.image, /^\.\/images\/[a-z]+-[1-3]\.jpg$/);
+      assert.ok(panel.alt.length > 20);
+      const bytes = await readFile(new URL(`../public/${panel.image.slice(2)}`, import.meta.url));
+      assert.equal(bytes.readUInt16BE(0), 0xffd8);
+      assert.ok(bytes.length < 250000);
+    }
   }
 });
 

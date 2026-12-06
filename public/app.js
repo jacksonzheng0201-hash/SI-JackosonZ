@@ -124,12 +124,8 @@ function articleCard(article) {
   heading.className = 'article-card-heading';
   const icon = document.createElement('span');
   icon.className = 'article-icon';
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'icon');
-  const use = document.createElementNS('http://www.w3.org/1999/xlink', 'use');
-  use.setAttribute('href', `#${article.icon}`);
-  svg.append(use);
-  icon.append(svg);
+  icon.textContent = article.emoji;
+  icon.setAttribute('aria-hidden', 'true');
   const text = document.createElement('div');
   const category = document.createElement('p');
   category.className = 'article-category';
@@ -178,7 +174,11 @@ function openArticle(article) {
   content.className = `article-reader color-${article.color}`;
   const label = document.createElement('p');
   label.className = 'eyebrow';
-  label.textContent = article.category;
+  const icon = document.createElement('span');
+  icon.className = 'article-icon';
+  icon.textContent = article.emoji;
+  icon.setAttribute('aria-hidden', 'true');
+  label.append(icon, article.category);
   const title = document.createElement('h2');
   title.textContent = article.title;
   content.append(label, title, ...article.paragraphs.map(paragraph => articleParagraph(paragraph)));
@@ -208,13 +208,24 @@ function openArticle(article) {
   $('info-dialog').showModal();
 }
 
-function svgIcon(id, className = 'icon') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', className);
-  const use = document.createElementNS('http://www.w3.org/1999/xlink', 'use');
-  use.setAttribute('href', `#${id}`);
-  svg.append(use);
-  return svg;
+function leafEmoji() {
+  const leaf = document.createElement('span');
+  leaf.className = 'leaf-emoji';
+  leaf.textContent = '🍃';
+  leaf.setAttribute('aria-hidden', 'true');
+  return leaf;
+}
+
+function comicPicture(panel) {
+  const image = document.createElement('img');
+  image.className = 'comic-picture';
+  image.src = panel.image;
+  image.alt = panel.alt;
+  image.width = 1024;
+  image.height = 504;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  return image;
 }
 
 function comicCard(comic) {
@@ -225,8 +236,8 @@ function comicCard(comic) {
   cover.className = 'comic-cover';
   const issue = document.createElement('span');
   issue.className = 'comic-issue';
-  issue.textContent = `ISSUE ${comic.issue}`;
-  cover.append(svgIcon(comic.icon), issue);
+  issue.textContent = `PICTURE STORY ${comic.issue}`;
+  cover.append(comicPicture(comic.panels[1]), issue);
   const title = document.createElement('h4');
   title.textContent = comic.title;
   const teaser = document.createElement('p');
@@ -234,11 +245,13 @@ function comicCard(comic) {
   teaser.textContent = comic.teaser;
   const price = document.createElement('span');
   price.className = 'comic-price';
-  price.textContent = owned ? 'In your collection' : `${comic.price} leaves`;
+  if (owned) price.textContent = 'In your collection';
+  else price.append(leafEmoji(), `${comic.price} leaves`);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `comic-buy${owned ? ' owned' : ''}${!owned && state.leaves < comic.price ? ' unaffordable' : ''}`;
   button.textContent = owned ? 'Read again' : state.shopUnlocked ? `Buy for ${comic.price} leaves` : 'Unlocks with your first tree';
+  if (!owned && state.shopUnlocked) button.prepend(leafEmoji());
   button.disabled = !state.shopUnlocked;
   button.addEventListener('click', () => {
     if (!state.shopUnlocked) return;
@@ -252,10 +265,10 @@ function comicCard(comic) {
 function renderComicShop() {
   const leafLabel = document.createElement('span');
   leafLabel.textContent = `${state.leaves} ${state.leaves === 1 ? 'leaf' : 'leaves'}`;
-  $('leaf-balance').replaceChildren(svgIcon('i-leaf', 'icon small'), leafLabel);
+  $('leaf-balance').replaceChildren(leafEmoji(), leafLabel);
   $('comic-shop-note').textContent = state.shopUnlocked
-    ? 'Spend your leaves on mini comics about reuse, food, and wildlife. Every comic is yours to reread, even after you plant another goal.'
-    : 'Your first full tree opens this shelf. You can already earn one leaf for each 10% of goal progress you record.';
+    ? 'Pick a picture story! Use your leaves to collect it, then read it as often as you like. No real money.'
+    : 'See a story you like? Grow your first tree to open the shop. Every 10% of progress earns one leaf.';
   $('comic-shelf').replaceChildren(...comics.map(comicCard));
 }
 
@@ -288,16 +301,14 @@ function openComic(comic) {
   for (const [index, panel] of comic.panels.entries()) {
     const frame = document.createElement('section');
     frame.className = 'comic-panel';
-    const marker = document.createElement('span');
-    marker.className = 'comic-panel-marker';
-    marker.append(svgIcon(panel.icon, 'icon small'));
     const body = document.createElement('div');
+    body.className = 'comic-panel-body';
     const heading = document.createElement('h3');
     heading.textContent = `${index + 1}. ${panel.title}`;
     const text = document.createElement('p');
     text.textContent = panel.text;
     body.append(heading, text);
-    frame.append(marker, body);
+    frame.append(comicPicture(panel), body);
     panels.append(frame);
   }
   const action = articleParagraph(comic.action, 'comic-action');

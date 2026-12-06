@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { request, Server } from 'node:http';
 import server, { createApp } from '../server.mjs';
 import { KeygenError } from '../keygen.mjs';
+import { comics } from '../public/articles.js';
 
 const goal = { kind: 'litter', target: 10, completed: 2 };
 const safeAnswer = { answer: 'You recorded 2 items. Take one safe step with a trusted adult.', safety: 'ok', classification: 'goal', sources: [] };
@@ -66,6 +67,25 @@ test('Vercel serves the garden and config on its exact deployment hosts', async 
     }
   }
   assert.equal(app.calls(), 0);
+});
+
+test('comic pictures load on local and hosted paths without opening arbitrary file access', async t => {
+  for (const host of [undefined, vercelEnv.VERCEL_PROJECT_PRODUCTION_URL]) {
+    const app = await setup(t, host ? { host, env: vercelEnv } : {});
+    const headers = host ? { Host: host } : {};
+    for (const panel of comics.flatMap(comic => comic.panels)) {
+      for (const prefix of ['', '/public']) {
+        const response = await send(`${app.base}${prefix}${panel.image.slice(1)}`, { headers });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('content-type'), /^image\/jpeg/);
+        assert.equal(Buffer.from(await response.arrayBuffer()).readUInt16BE(0), 0xffd8);
+      }
+    }
+    for (const path of ['/images/.env', '/public/images/not-a-picture.jpg']) {
+      assert.equal((await send(`${app.base}${path}`, { headers })).status, 404);
+    }
+    assert.equal(app.calls(), 0);
+  }
 });
 
 test('Vercel accepts same-site HTTPS questions but blocks other origins and hosts', async t => {
