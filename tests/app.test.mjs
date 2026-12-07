@@ -169,14 +169,19 @@ test('all shop articles are unique, linked, and ready for every goal', () => {
 
 test('every comic has three distinct local pictures with descriptive alternative text', async () => {
   const pictures = comics.flatMap(comic => comic.panels.map(panel => panel.image));
-  assert.equal(pictures.length, 9);
-  assert.equal(new Set(pictures).size, 9);
+  assert.equal(comics.length, 6);
+  assert.equal(pictures.length, 18);
+  assert.equal(new Set(pictures).size, 18);
   for (const comic of comics) {
+    assert.equal(comic.panels.length, 3);
     for (const panel of comic.panels) {
-      assert.match(panel.image, /^\.\/images\/[a-z]+-[1-3]\.jpg$/);
+      assert.match(panel.image, /^\.\/images\/[a-z]+-[1-3]\.(jpg|svg)$/);
       assert.ok(panel.alt.length > 20);
       const bytes = await readFile(new URL(`../public/${panel.image.slice(2)}`, import.meta.url));
-      assert.equal(bytes.readUInt16BE(0), 0xffd8);
+      if (panel.image.endsWith('.svg')) {
+        assert.match(bytes.toString(), /<svg\b/);
+        assert.doesNotMatch(bytes.toString(), /<script|<foreignObject|\bon\w+\s*=|(?:href|src)\s*=\s*["'](?:https?:|data:|\/\/)/i);
+      } else assert.equal(bytes.readUInt16BE(0), 0xffd8);
       assert.ok(bytes.length < 250000);
     }
   }
@@ -191,35 +196,406 @@ test('eco comics are unique, affordable with earned leaves, and source-linked', 
     for (const panel of comic.panels) assert.ok(panel.title.length > 0 && panel.text.length > 0);
     const url = new URL(comic.source.url);
     assert.equal(url.protocol, 'https:');
-    assert.ok(['www.epa.gov', 'marinedebris.noaa.gov'].includes(url.hostname));
+    assert.ok(['www.epa.gov', 'marinedebris.noaa.gov', '19january2017snapshot.epa.gov'].includes(url.hostname));
   }
 });
 
-test('goal, privacy count, leaves, comics, and permanent shop unlock persist, but chat does not', () => {
+import { emptyState, exportSave, parseSave } from '../public/storage.js';
+import { localDateKey, recordProgress, weeklyProgress } from '../public/goals.js';
+
+const storageKey = 'de-pollution-v1';
+const saveEnvelope = state => JSON.stringify({ format: 'de-pollution-save', state });
+
+function mockStorage(t, storage) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+}
+
+function memoryStorage(t) {
   const memory = new Map();
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  mockStorage(t, {
     getItem: key => memory.get(key) ?? null,
     setItem: (key, value) => memory.set(key, value),
-  } });
-  assert.deepEqual(loadState().state, { version: 2, goal: null, privacyStrikes: 0, shopUnlocked: false, leaves: 0, ownedComics: [] });
-  assert.equal(saveState({ goal, privacyStrikes: 1, shopUnlocked: true, leaves: 7, ownedComics: ['bag-comeback-comic', 'not-a-comic', 'bag-comeback-comic'], chat: 'must not persist' }), true);
-  assert.deepEqual(loadState().state, { version: 2, goal, privacyStrikes: 1, shopUnlocked: true, leaves: 7, ownedComics: ['bag-comeback-comic'] });
-  assert.equal([...memory.values()][0].includes('must not persist'), false);
-  removeGoal({ goal, privacyStrikes: 1, shopUnlocked: true, leaves: 7, ownedComics: ['bag-comeback-comic'] });
-  assert.deepEqual(loadState().state, { version: 2, goal: null, privacyStrikes: 1, shopUnlocked: true, leaves: 7, ownedComics: ['bag-comeback-comic'] });
-  memory.set('de-pollution-v1', JSON.stringify({ version: 1, goal, privacyStrikes: 0 }));
-  assert.deepEqual(loadState().state, { version: 2, goal, privacyStrikes: 0, shopUnlocked: false, leaves: 0, ownedComics: [] });
-  memory.set('de-pollution-v1', JSON.stringify({ version: 2, leaves: -3, ownedComics: ['not-a-comic'] }));
-  assert.equal(loadState().state.leaves, 0);
-  assert.deepEqual(loadState().state.ownedComics, []);
-  memory.set('de-pollution-v1', '{broken');
-  assert.equal(loadState().available, false);
+  });
+  return memory;
+}
+
+function inTimezone(zone, action) {
+  const original = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    action();
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+}
+
+test('version 3 defaults are complete and independent', t => {
+  memoryStorage(t);
+  const expected = {
+    version: 3, goal: null, privacyStrikes: 0, shopUnlocked: false, leaves: 0, ownedComics: [],
+    activities: [], completedGoals: [], goalArchived: false,
+    preferences: { largeText: false, highContrast: false }, tourDismissed: false,
+  };
+  assert.deepEqual(emptyState(), expected);
+  assert.deepEqual(loadState(), { state: expected, available: true });
+  const changed = emptyState();
+  changed.activities.push({ date: '2026-12-01', kind: 'litter', amount: 1 });
+  changed.completedGoals.push({ kind: 'food', target: 1, date: null });
+  changed.ownedComics.push(comics[0].id);
+  changed.preferences.largeText = true;
+  assert.deepEqual(emptyState(), expected);
 });
 
-test('blocked browser storage fails honestly without crashing', () => {
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem() { throw new Error('Disabled'); }, setItem() { throw new Error('Disabled'); },
+test('persistence and exports canonicalize every nested object and retain all version 3 fields', t => {
+  const memory = memoryStorage(t);
+  const secret = 'must not persist';
+  const dirty = {
+    ...emptyState(), goal: { ...goal, completed: 10, title: secret, chat: secret },
+    privacyStrikes: 2, leaves: 7, shopUnlocked: true, goalArchived: true,
+    ownedComics: [comics[0].id, 'not-a-comic', comics[0].id],
+    activities: [
+      { date: '2026-12-05', kind: 'litter', amount: 10, chat: secret },
+      { date: '2026-12-05', kind: 'electricity', amount: 0.1, secret },
+      { date: '2026-12-05', kind: 'electricity', amount: 0.2 },
+    ],
+    completedGoals: [{ kind: 'litter', target: 10, date: '2026-12-05', description: secret }],
+    preferences: { largeText: true, highContrast: true, secret }, tourDismissed: true, chat: secret,
+  };
+  const expected = {
+    ...emptyState(), goal: { ...goal, completed: 10 }, privacyStrikes: 2, leaves: 7, shopUnlocked: true,
+    goalArchived: true, ownedComics: [comics[0].id],
+    activities: [
+      { date: '2026-12-05', kind: 'litter', amount: 10 },
+      { date: '2026-12-05', kind: 'electricity', amount: 0.3 },
+    ],
+    completedGoals: [{ kind: 'litter', target: 10, date: '2026-12-05' }],
+    preferences: { largeText: true, highContrast: true }, tourDismissed: true,
+  };
+  assert.equal(saveState(dirty), true);
+  assert.deepEqual(loadState().state, expected);
+  assert.deepEqual(JSON.parse(memory.get(storageKey)), expected);
+  assert.equal(memory.get(storageKey).includes(secret), false);
+  const exported = exportSave(dirty);
+  assert.equal(exported.includes(secret), false);
+  assert.deepEqual(JSON.parse(exported), { format: 'de-pollution-save', state: expected });
+  assert.deepEqual(parseSave(exported, emptyState()), expected);
+  const { chat, ...nestedExtras } = dirty;
+  nestedExtras.ownedComics = [comics[0].id];
+  assert.deepEqual(parseSave(saveEnvelope(nestedExtras), emptyState()), expected);
+  assert.equal(dirty.goal.title, secret);
+});
+
+test('clearing a goal preserves history, privacy, unlocks, leaves, and preferences', t => {
+  memoryStorage(t);
+  const state = recordProgress({ ...emptyState(), goal, privacyStrikes: 2, leaves: 4,
+    ownedComics: [comics[0].id], preferences: { largeText: true, highContrast: true }, tourDismissed: true,
+  }, 10, new Date(2026, 11, 5));
+  const before = structuredClone(state);
+  assert.equal(removeGoal(state), true);
+  assert.deepEqual(loadState().state, { ...state, goal: null, goalArchived: false });
+  assert.deepEqual(state, before);
+  assert.deepEqual(parseSave(exportSave(loadState().state), emptyState()), loadState().state);
+});
+
+test('version 1 and 2 migration archives a completed goal once without invented dates, activity, or rewards', t => {
+  const memory = memoryStorage(t);
+  for (const version of [1, 2]) {
+    const legacy = { version, goal: { ...goal, completed: 10, note: 'discard' }, privacyStrikes: 2,
+      shopUnlocked: false, leaves: 7, ownedComics: [comics[0].id],
+    };
+    memory.set(storageKey, JSON.stringify(legacy));
+    const expected = { ...emptyState(), goal: { ...goal, completed: 10 }, privacyStrikes: 2,
+      leaves: 7, ownedComics: [comics[0].id], shopUnlocked: true, goalArchived: true,
+      completedGoals: [{ kind: 'litter', target: 10, date: null }],
+    };
+    assert.deepEqual(loadState().state, expected);
+    assert.deepEqual(loadState().state, expected);
+    assert.deepEqual(parseSave(saveEnvelope(legacy), emptyState()), expected);
+    assert.equal(saveState(loadState().state), true);
+    assert.deepEqual(loadState().state, expected);
+    assert.equal(saveState(loadState().state), true);
+    assert.deepEqual(loadState().state, expected);
+    assert.equal(recordProgress(expected, 1), null);
+
+    memory.set(storageKey, JSON.stringify({ ...legacy, goal: { ...goal, completed: 4 } }));
+    assert.deepEqual(loadState().state, { ...emptyState(), goal: { ...goal, completed: 4 },
+      privacyStrikes: 2, leaves: 7, ownedComics: [comics[0].id],
+    });
+  }
+  const minimalLegacy = { version: 1, goal, privacyStrikes: 0 };
+  memory.set(storageKey, JSON.stringify(minimalLegacy));
+  assert.deepEqual(loadState().state, { ...emptyState(), goal });
+  assert.deepEqual(parseSave(saveEnvelope(minimalLegacy), emptyState()), { ...emptyState(), goal });
+});
+
+test('local loading stays forgiving while retaining only valid canonical fields', t => {
+  const memory = memoryStorage(t);
+  memory.set(storageKey, JSON.stringify({ version: 3, goal: { ...goal, target: '10' }, privacyStrikes: 5,
+    leaves: -3, ownedComics: ['not-a-comic'], goalArchived: true,
+    activities: [null, { date: '2026-02-30', kind: 'food', amount: 1 }],
+    completedGoals: [{ kind: 'unknown', target: 1, date: null }],
+    preferences: { largeText: 'true', highContrast: true }, tourDismissed: 'true',
+  }));
+  assert.deepEqual(loadState(), { available: true, state: { ...emptyState(), privacyStrikes: 2,
+    preferences: { largeText: false, highContrast: true },
   } });
-  assert.equal(loadState().available, false);
-  assert.equal(saveState({ goal, privacyStrikes: 0 }), false);
+  memory.set(storageKey, JSON.stringify({ version: 99, goal }));
+  assert.deepEqual(loadState(), { available: true, state: emptyState() });
+  memory.set(storageKey, '{broken');
+  assert.deepEqual(loadState(), { available: false, state: emptyState() });
+});
+
+test('recorded progress is pure, aggregates actual quantities, and archives and rewards only once', () => {
+  const now = new Date(2026, 11, 5, 15);
+  const state = { ...emptyState(), goal: Object.freeze({ ...goal }), leaves: 4 };
+  Object.freeze(state.activities);
+  Object.freeze(state.completedGoals);
+  Object.freeze(state);
+  const first = recordProgress(state, 2, now);
+  assert.equal(state.goal.completed, 0);
+  assert.deepEqual(state.activities, []);
+  assert.equal(first.goal.completed, 2);
+  assert.equal(first.leaves, 6);
+  assert.equal(first.shopUnlocked, false);
+  assert.equal(first.goalArchived, false);
+  const second = recordProgress(first, 3, now);
+  assert.deepEqual(second.activities, [{ date: '2026-12-05', kind: 'litter', amount: 5 }]);
+  const complete = recordProgress(second, 5, now);
+  assert.equal(complete.leaves, 14);
+  assert.equal(complete.shopUnlocked, true);
+  assert.equal(complete.goalArchived, true);
+  assert.deepEqual(complete.completedGoals, [{ kind: 'litter', target: 10, date: '2026-12-05' }]);
+  assert.deepEqual(complete.activities, [{ date: '2026-12-05', kind: 'litter', amount: 10 }]);
+  const snapshot = structuredClone(complete);
+  for (const amount of [0, 1, 10, -1]) assert.equal(recordProgress(complete, amount, now), null);
+  assert.deepEqual(complete, snapshot);
+  assert.equal(recordProgress({ ...complete, goalArchived: false }, 1, now), null);
+
+  const replanted = recordProgress({ ...complete, goal, goalArchived: false }, 10, now);
+  assert.equal(replanted.completedGoals.length, 2);
+  assert.equal(replanted.leaves, 24);
+  assert.equal(replanted.activities[0].amount, 20);
+  const nextKind = recordProgress({ ...replanted, goal: { kind: 'food', target: 3, completed: 0 }, goalArchived: false }, 1, now);
+  assert.equal(nextKind.shopUnlocked, true);
+  assert.equal(nextKind.goalArchived, false);
+  assert.deepEqual(nextKind.activities, [
+    { date: '2026-12-05', kind: 'litter', amount: 20 },
+    { date: '2026-12-05', kind: 'food', amount: 1 },
+  ]);
+});
+
+test('progress rejects invalid quantities and inactive goals without changing state', () => {
+  const state = { ...emptyState(), goal };
+  const before = structuredClone(state);
+  for (const quantity of [-1, 0, 0.00000001, 1.5, 11, Infinity, NaN, '1', null, Symbol('invalid')]) {
+    assert.equal(recordProgress(state, quantity), null);
+  }
+  assert.equal(recordProgress(emptyState(), 1), null);
+  assert.equal(recordProgress(null, 1), null);
+  assert.equal(recordProgress({ ...state, goalArchived: true }, 1), null);
+  assert.equal(recordProgress(state, 1, new Date(NaN)), null);
+  assert.deepEqual(state, before);
+});
+
+test('electricity progress keeps decimal activity and rewards exact across local days', () => {
+  let state = { ...emptyState(), goal: { kind: 'electricity', target: 0.3, completed: 0 } };
+  const firstDay = new Date(2026, 11, 31, 23, 59);
+  state = recordProgress(state, 0.1, firstDay);
+  state = recordProgress(state, 0.1, firstDay);
+  state = recordProgress(state, 0.1, new Date(2027, 0, 1));
+  assert.equal(state.goal.completed, 0.3);
+  assert.equal(state.leaves, 10);
+  assert.deepEqual(state.activities, [
+    { date: '2026-12-31', kind: 'electricity', amount: 0.2 },
+    { date: '2027-01-01', kind: 'electricity', amount: 0.1 },
+  ]);
+  assert.deepEqual(state.completedGoals, [{ kind: 'electricity', target: 0.3, date: '2027-01-01' }]);
+  assert.deepEqual(parseSave(exportSave(state), emptyState()), state);
+});
+
+test('weekly progress returns seven local days, separates units, and ignores activity outside the week', () => {
+  const state = { ...emptyState(), activities: [
+    { date: '2026-12-27', kind: 'litter', amount: 999 },
+    { date: '2026-12-28', kind: 'litter', amount: 2 },
+    { date: '2026-12-28', kind: 'food', amount: 3 },
+    { date: '2027-01-01', kind: 'materials', amount: 4 },
+    { date: '2027-01-03', kind: 'electricity', amount: 0.1 },
+    { date: '2027-01-03', kind: 'electricity', amount: 0.2 },
+    { date: '2027-01-03', kind: 'prevention', amount: 5 },
+    { date: '2027-01-04', kind: 'food', amount: 999 },
+  ] };
+  const before = structuredClone(state);
+  const zero = { litter: 0, materials: 0, food: 0, electricity: 0, prevention: 0 };
+  const week = weeklyProgress(state, new Date(2027, 0, 3, 0, 1));
+  assert.deepEqual(week, [
+    { date: '2026-12-28', totals: { ...zero, litter: 2, food: 3 } },
+    { date: '2026-12-29', totals: { ...zero } },
+    { date: '2026-12-30', totals: { ...zero } },
+    { date: '2026-12-31', totals: { ...zero } },
+    { date: '2027-01-01', totals: { ...zero, materials: 4 } },
+    { date: '2027-01-02', totals: { ...zero } },
+    { date: '2027-01-03', totals: { ...zero, electricity: 0.3, prevention: 5 } },
+  ]);
+  assert.deepEqual(state, before);
+  week[1].totals.litter = 20;
+  assert.deepEqual(week[2].totals, zero);
+  assert.equal(weeklyProgress(emptyState()).length, 7);
+});
+
+test('date helpers use local dates and cross leap months, year boundaries, and both DST changes', () => {
+  inTimezone('America/New_York', () => {
+    const now = new Date('2027-01-01T02:00:00Z');
+    assert.equal(localDateKey(now), '2026-12-31');
+    assert.equal(recordProgress({ ...emptyState(), goal }, 1, now).activities[0].date, '2026-12-31');
+    assert.deepEqual(weeklyProgress(emptyState(), new Date(2026, 2, 12, 0, 30)).map(day => day.date),
+      ['2026-03-06', '2026-03-07', '2026-03-08', '2026-03-09', '2026-03-10', '2026-03-11', '2026-03-12']);
+    assert.deepEqual(weeklyProgress(emptyState(), new Date(2026, 10, 5, 23, 30)).map(day => day.date),
+      ['2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05']);
+    assert.deepEqual(weeklyProgress(emptyState(), new Date(2024, 2, 1)).map(day => day.date),
+      ['2024-02-24', '2024-02-25', '2024-02-26', '2024-02-27', '2024-02-28', '2024-02-29', '2024-03-01']);
+    assert.equal(localDateKey(), localDateKey(new Date()));
+  });
+  inTimezone('Pacific/Auckland', () => {
+    assert.equal(localDateKey(new Date('2026-12-31T12:00:00Z')), '2027-01-01');
+  });
+});
+
+test('restore roundtrips history without browser access and merges privacy strikes using max', t => {
+  mockStorage(t, {
+    getItem() { assert.fail('parseSave must not read browser storage'); },
+    setItem() { assert.fail('parseSave must not write browser storage'); },
+  });
+  for (const currentStrikes of [0, 1, 2]) {
+    for (const importedStrikes of [0, 1, 2]) {
+      const current = { ...emptyState(), goal, privacyStrikes: currentStrikes, leaves: 9 };
+      const imported = { ...emptyState(), privacyStrikes: importedStrikes, leaves: 3,
+        shopUnlocked: true, completedGoals: [{ kind: 'food', target: 3, date: null }],
+        activities: [{ date: '2024-02-29', kind: 'food', amount: 3 }],
+        preferences: { largeText: true, highContrast: false }, tourDismissed: true,
+      };
+      const before = structuredClone(current);
+      assert.deepEqual(parseSave(exportSave(imported), current), { ...imported, privacyStrikes: Math.max(currentStrikes, importedStrikes) });
+      assert.deepEqual(current, before);
+    }
+  }
+});
+
+test('restore strictly rejects invalid envelopes, future schemas, and missing mandatory fields', () => {
+  const current = { ...emptyState(), goal, privacyStrikes: 2 };
+  const before = structuredClone(current);
+  for (const text of [null, 42, '', '{broken', 'null', '[]', '{}', JSON.stringify(current),
+    JSON.stringify({ format: 'wrong', state: current }),
+    JSON.stringify({ format: 'de-pollution-save', state: current, secret: 'discard' }),
+    saveEnvelope(null), saveEnvelope([]), saveEnvelope({ ...current, chat: 'discard' }),
+  ]) assert.throws(() => parseSave(text, current), { message: 'Invalid save file.' });
+  for (const version of [0, -1, 4, 99, '3', null]) {
+    assert.throws(() => parseSave(saveEnvelope({ ...current, version }), current), { message: 'Unsupported save version.' });
+  }
+  for (const [version, fields] of [
+    [1, ['goal', 'privacyStrikes']],
+    [2, ['goal', 'privacyStrikes', 'shopUnlocked', 'leaves', 'ownedComics']],
+    [3, Object.keys(emptyState()).filter(key => key !== 'version')],
+  ]) {
+    for (const field of fields) {
+      const missing = { ...emptyState(), version };
+      delete missing[field];
+      assert.throws(() => parseSave(saveEnvelope(missing), current), { message: 'Invalid save file.' });
+    }
+  }
+  assert.throws(() => parseSave(saveEnvelope({ goal: null, privacyStrikes: 0 }), current), Error);
+  assert.deepEqual(current, before);
+});
+
+test('restore validates every supplied nested field, numeric range, precision, comic ID, and real date', () => {
+  const baseline = emptyState();
+  const invalidStates = [
+    ...[false, [], 'litter', { ...goal, kind: '__proto__' }, { ...goal, target: 10001 },
+      { ...goal, target: '10' }, { ...goal, target: 1.5 }, { ...goal, completed: -1 },
+      { ...goal, completed: 11 }, { ...goal, completed: '0' }, { kind: 'litter', target: 10 },
+    ].map(value => ({ goal: value })),
+    ...[-1, 3, 0.5, '2', null].map(value => ({ privacyStrikes: value })),
+    ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1, '1', null].map(value => ({ leaves: value })),
+    ...['shopUnlocked', 'goalArchived', 'tourDismissed'].flatMap(key => [null, 1, 'false'].map(value => ({ [key]: value }))),
+    ...[null, {}, 'bag-comeback-comic', [null], ['not-a-comic']].map(value => ({ ownedComics: value })),
+    ...[null, {}, 'activities', [null], [[]], [{ date: '2026-12-05', kind: 'food' }]].map(value => ({ activities: value })),
+    ...['2026-02-29', '2024-02-30', '2026-04-31', '2026-00-01', '2026-13-01', '2026-12-00', '26-12-05',
+      '2026-1-05', '2026-12-05T00:00:00Z', 'bogus', null,
+    ].map(date => ({ activities: [{ date, kind: 'litter', amount: 1 }] })),
+    ...[-1, 0, 1.5, 1e100, '1', null].map(amount => ({ activities: [{ date: '2026-12-05', kind: 'litter', amount }] })),
+    { activities: [{ date: '2026-12-05', kind: 'unknown', amount: 1 }] },
+    { activities: [{ date: '2026-12-05', kind: 'electricity', amount: 0.15 }] },
+    { activities: Array.from({ length: 2 }, () => ({ date: '2026-12-05', kind: 'litter', amount: Math.floor(Number.MAX_SAFE_INTEGER / 10) })) },
+    ...[null, {}, [null], [[]], [{ kind: 'food', target: 1 }], [{ kind: 'food', target: 0, date: null }],
+      [{ kind: 'food', target: '1', date: null }], [{ kind: 'food', target: 1, date: '2026-02-29' }],
+      [{ kind: 'unknown', target: 1, date: null }],
+    ].map(value => ({ completedGoals: value })),
+    ...[null, [], {}, { largeText: true }, { largeText: false, highContrast: 'true' },
+      { largeText: 0, highContrast: false },
+    ].map(value => ({ preferences: value })),
+  ];
+  for (const patch of invalidStates) {
+    for (const version of [1, 2, 3]) {
+      assert.throws(() => parseSave(saveEnvelope({ ...baseline, version, ...patch }), baseline), { message: 'Invalid save file.' });
+    }
+  }
+  const overflow = saveEnvelope({ ...baseline, leaves: 123 }).replace('"leaves":123', '"leaves":1e309');
+  assert.throws(() => parseSave(overflow, baseline), { message: 'Invalid save file.' });
+});
+
+test('restore rejects inconsistent archived goals but keeps distinct identical completed trees', () => {
+  const completion = { kind: 'litter', target: 10, date: null };
+  for (const patch of [
+    { goal: null, completedGoals: [completion] },
+    { goal, completedGoals: [completion] },
+    { goal: { ...goal, completed: 10 }, completedGoals: [] },
+    { goal: { ...goal, completed: 10 }, completedGoals: [{ ...completion, kind: 'food' }] },
+    { goal: { ...goal, completed: 10 }, completedGoals: [{ ...completion, target: 5 }] },
+  ]) {
+    assert.throws(() => parseSave(saveEnvelope({ ...emptyState(), ...patch, goalArchived: true }), emptyState()), { message: 'Invalid save file.' });
+  }
+  const complete = { ...emptyState(), goal: { ...goal, completed: 10 }, goalArchived: true,
+    completedGoals: [completion, completion], shopUnlocked: true,
+  };
+  assert.deepEqual(parseSave(saveEnvelope(complete), emptyState()), complete);
+  assert.throws(() => parseSave(saveEnvelope({ ...complete, goalArchived: false }), emptyState()), { message: 'Invalid save file.' });
+  assert.throws(() => parseSave(saveEnvelope({ ...emptyState(), goal: { kind: 'litter', target: 1, completed: 0.99999999 } }), emptyState()), { message: 'Invalid save file.' });
+});
+
+test('restore enforces a 2 MiB UTF-8 limit including whitespace and multibyte data', () => {
+  const limit = 2 * 1024 * 1024;
+  const text = exportSave(emptyState());
+  assert.deepEqual(parseSave(text.padEnd(limit, ' '), emptyState()), emptyState());
+  assert.throws(() => parseSave(text.padEnd(limit + 1, ' '), emptyState()), { message: 'Save file is too large.' });
+  const multibyte = saveEnvelope({ ...emptyState(), preferences: { largeText: false, highContrast: false, note: 'é'.repeat(limit / 2) } });
+  assert.ok(multibyte.length < limit);
+  assert.throws(() => parseSave(multibyte, emptyState()), { message: 'Save file is too large.' });
+});
+
+test('blocked storage reports failures and a parsed restore leaves current state intact if saving fails', t => {
+  const current = { ...emptyState(), goal, privacyStrikes: 2, leaves: 7 };
+  const before = structuredClone(current);
+  const stored = JSON.stringify(current);
+  let writes = 0;
+  mockStorage(t, {
+    getItem: () => stored,
+    setItem() { writes++; throw new Error('Disabled'); },
+  });
+  const restored = parseSave(exportSave({ ...emptyState(), leaves: 1 }), current);
+  assert.equal(writes, 0);
+  assert.equal(restored.privacyStrikes, 2);
+  assert.equal(saveState(restored), false);
+  assert.equal(removeGoal(current), false);
+  assert.deepEqual(current, before);
+  assert.deepEqual(loadState().state, before);
+  assert.equal(writes, 2);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Disabled'); } });
+  assert.deepEqual(loadState(), { state: emptyState(), available: false });
+  assert.equal(saveState(current), false);
+  assert.deepEqual(parseSave(exportSave(current), emptyState()), current);
 });

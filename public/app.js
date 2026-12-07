@@ -1,7 +1,8 @@
-import { goalTypes, sampleGoals, progress, treeStage, validGoal, addProgress, leavesForProgress } from './goals.js';
+import { goalTypes, sampleGoals, progress, treeStage, validGoal, recordProgress, weeklyProgress, localDateKey } from './goals.js';
 import { articles, featuredArticle, comics } from './articles.js';
-import { loadState, saveState, removeGoal } from './storage.js';
+import { loadState, saveState, exportSave, parseSave } from './storage.js';
 import { containsPersonalInformation, privacyMessage } from './privacy.js';
+import { readAloudControls, stopReading } from './reading.js';
 
 const $ = id => document.getElementById(id);
 const loaded = loadState();
@@ -32,6 +33,11 @@ function showSaveStatus() {
 }
 
 function persist() {
+  const warnings = Math.max(state.privacyStrikes, loadState().state.privacyStrikes);
+  if (warnings > state.privacyStrikes) {
+    state.privacyStrikes = warnings;
+    updateChatControls();
+  }
   savingWorks = saveState(state);
   showSaveStatus();
 }
@@ -63,6 +69,8 @@ function updateChatControls() {
   document.querySelectorAll('[data-prompt]').forEach(button => { button.disabled = locked || busy || isGitHubPages; });
   $('change-goal').disabled = busy;
   $('new-goal').disabled = busy;
+  $('import-save').disabled = busy;
+  if ($('confirm-restore')) $('confirm-restore').disabled = busy;
   $('log-form').querySelectorAll('input, button').forEach(element => { element.disabled = busy; });
   if (locked) chatFeedback(privacyMessage(2), true);
 }
@@ -114,7 +122,83 @@ function renderGoal() {
   }
   updateChatControls();
   renderShop();
+  renderJourney();
   showSaveStatus();
+}
+
+let visibleTrees = 12;
+
+function displayDate(date) {
+  return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function renderJourney() {
+  const days = weeklyProgress(state);
+  const totals = Object.fromEntries(Object.keys(goalTypes).map(kind => [kind, 0]));
+  for (const day of days) for (const kind of Object.keys(totals)) totals[kind] = Math.round((totals[kind] + day.totals[kind]) * 10) / 10;
+  const list = document.createElement('dl');
+  list.className = 'weekly-totals';
+  for (const [kind, amount] of Object.entries(totals)) {
+    const row = document.createElement('div');
+    const name = document.createElement('dt');
+    name.textContent = goalTypes[kind].label;
+    const value = document.createElement('dd');
+    value.textContent = `${amount} ${amount === 1 ? goalTypes[kind].singular : goalTypes[kind].unit}`;
+    row.append(name, value);
+    list.append(row);
+  }
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'See each day';
+  const daily = document.createElement('ul');
+  daily.className = 'daily-list';
+  for (const day of days) {
+    const row = document.createElement('li');
+    const date = document.createElement('strong');
+    date.textContent = displayDate(day.date);
+    const actions = Object.entries(day.totals).filter(([, amount]) => amount > 0).map(([kind, amount]) => `${amount} ${amount === 1 ? goalTypes[kind].singular : goalTypes[kind].unit} ${goalTypes[kind].verb}`);
+    row.append(date, articleParagraph(actions.join(' · ') || 'Nothing recorded. Rest days are welcome.'));
+    daily.append(row);
+  }
+  details.append(summary, daily);
+  $('weekly-progress').replaceChildren(list, details);
+  const badges = [
+    ['First tree', 'Finish one goal', state.completedGoals.length >= 1],
+    ['Story collector', 'Collect your first comic', state.ownedComics.length >= 1],
+    ['Little forest', 'Finish three goals', state.completedGoals.length >= 3],
+    ['Curious grower', 'Finish goals in three different categories', new Set(state.completedGoals.map(goal => goal.kind)).size >= 3],
+  ];
+  $('badge-list').replaceChildren(...badges.map(([name, description, earned]) => {
+    const badge = document.createElement('li');
+    badge.className = earned ? 'badge earned' : 'badge';
+    const title = document.createElement('strong');
+    title.textContent = name;
+    badge.append(title, articleParagraph(description), articleParagraph(earned ? 'Earned — yours to keep' : 'Still to discover', 'badge-status'));
+    return badge;
+  }));
+  $('forest-count').textContent = `${state.completedGoals.length} ${state.completedGoals.length === 1 ? 'tree' : 'trees'}`;
+  $('forest-empty').hidden = state.completedGoals.length > 0;
+  const trees = state.completedGoals.slice().reverse().slice(0, visibleTrees).map(goal => {
+    const tree = document.createElement('li');
+    const picture = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    picture.setAttribute('viewBox', '0 0 100 100');
+    picture.setAttribute('aria-hidden', 'true');
+    picture.innerHTML = '<ellipse cx="50" cy="88" rx="34" ry="6" fill="#d9e4cd"/><path d="M47 87V48h8v39" fill="#926b46"/><path d="M28 64C7 61 13 37 26 35c-2-22 26-30 38-15 25-4 33 26 19 35-1 19-29 22-34 10-6 7-15 6-21-1Z" fill="#537e50"/><circle cx="34" cy="42" r="4" fill="#eec476"/><circle cx="68" cy="49" r="4" fill="#eec476"/>';
+    const label = document.createElement('strong');
+    label.textContent = goalTypes[goal.kind].label;
+    tree.append(picture, label, articleParagraph(`${goal.target} ${goal.target === 1 ? goalTypes[goal.kind].singular : goalTypes[goal.kind].unit}`), articleParagraph(goal.date ? displayDate(goal.date) : 'From your earlier save', 'tree-date'));
+    return tree;
+  });
+  $('forest-list').replaceChildren(...trees);
+  $('more-trees').hidden = visibleTrees >= state.completedGoals.length;
+  $('welcome-steps').hidden = state.tourDismissed;
+}
+
+function applyReadingOptions() {
+  document.documentElement.classList.toggle('large-text', state.preferences.largeText);
+  document.documentElement.classList.toggle('high-contrast', state.preferences.highContrast);
+  $('large-text').checked = state.preferences.largeText;
+  $('high-contrast').checked = state.preferences.highContrast;
 }
 
 function articleCard(article) {
@@ -170,6 +254,7 @@ function articleParagraph(text, className = '') {
 }
 
 function openArticle(article) {
+  stopReading();
   const content = document.createElement('div');
   content.className = `article-reader color-${article.color}`;
   const label = document.createElement('p');
@@ -181,7 +266,7 @@ function openArticle(article) {
   label.append(icon, article.category);
   const title = document.createElement('h2');
   title.textContent = article.title;
-  content.append(label, title, ...article.paragraphs.map(paragraph => articleParagraph(paragraph)));
+  content.append(label, title, readAloudControls([article.title, ...article.paragraphs, article.action]), ...article.paragraphs.map(paragraph => articleParagraph(paragraph)));
   const action = articleParagraph(article.action, 'article-action');
   content.append(action);
   const source = document.createElement('a');
@@ -198,7 +283,7 @@ function openArticle(article) {
   ask.addEventListener('click', () => {
     $('question').value = article.question;
     updateChatControls();
-    $('info-dialog').close();
+    closeDialog();
     $('question').focus();
     chatFeedback('Press the check mark to ask the AI about this article.');
     document.querySelector('.guide-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -282,36 +367,61 @@ function buyComic(comic) {
   state.ownedComics = [...state.ownedComics, comic.id];
   persist();
   renderComicShop();
+  renderJourney();
   comicFeedback(`You collected “${comic.title}.” It is yours to read anytime.`);
+  openComic(comic);
 }
 
 function openComic(comic) {
+  stopReading();
   const content = document.createElement('div');
   content.className = `comic-reader color-${comic.color}`;
-  const label = document.createElement('p');
-  label.className = 'eyebrow';
-  label.textContent = `ECO COMIC ${comic.issue} · A MADE-UP STORY WITH REAL FACTS`;
+  const label = articleParagraph(`ECO COMIC ${comic.issue} · A MADE-UP STORY WITH REAL FACTS`, 'eyebrow');
   const title = document.createElement('h2');
   title.textContent = comic.title;
-  const teaser = document.createElement('p');
-  teaser.className = 'comic-teaser';
-  teaser.textContent = comic.teaser;
+  const teaser = articleParagraph(comic.teaser, 'comic-teaser');
   const panels = document.createElement('div');
   panels.className = 'comic-panels';
-  for (const [index, panel] of comic.panels.entries()) {
+  const reading = document.createElement('div');
+  const navigation = document.createElement('nav');
+  navigation.className = 'comic-navigation';
+  navigation.setAttribute('aria-label', 'Story pictures');
+  const previous = document.createElement('button');
+  previous.type = 'button';
+  previous.className = 'secondary-button';
+  previous.textContent = 'Back';
+  const page = articleParagraph('', 'comic-page');
+  page.setAttribute('role', 'status');
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.className = 'primary-button';
+  next.textContent = 'Next picture';
+  const action = articleParagraph(comic.action, 'comic-action');
+  let index = 0;
+  const showPanel = () => {
+    stopReading();
+    const panel = comic.panels[index];
     const frame = document.createElement('section');
     frame.className = 'comic-panel';
     const body = document.createElement('div');
     body.className = 'comic-panel-body';
     const heading = document.createElement('h3');
     heading.textContent = `${index + 1}. ${panel.title}`;
-    const text = document.createElement('p');
-    text.textContent = panel.text;
-    body.append(heading, text);
-    frame.append(comicPicture(panel), body);
-    panels.append(frame);
-  }
-  const action = articleParagraph(comic.action, 'comic-action');
+    body.append(heading, articleParagraph(panel.text));
+    const picture = comicPicture(panel);
+    picture.loading = 'eager';
+    frame.append(picture, body);
+    panels.replaceChildren(frame);
+    const last = index === comic.panels.length - 1;
+    reading.replaceChildren(readAloudControls([comic.title, panel.title, panel.text, ...(last ? [comic.action] : [])]));
+    page.textContent = `Picture ${index + 1} of ${comic.panels.length}: ${panel.title}`;
+    previous.disabled = index === 0;
+    next.disabled = last;
+    action.hidden = !last;
+  };
+  previous.addEventListener('click', () => { if (index > 0) { index--; showPanel(); if (previous.disabled) next.focus(); } });
+  next.addEventListener('click', () => { if (index < comic.panels.length - 1) { index++; showPanel(); if (next.disabled) previous.focus(); } });
+  navigation.append(previous, page, next);
   const sourceLabel = articleParagraph('READ THE REAL SOURCE', 'article-source-label');
   const source = document.createElement('a');
   source.href = comic.source.url;
@@ -322,8 +432,9 @@ function openComic(comic) {
   back.type = 'button';
   back.className = 'comic-back';
   back.textContent = 'Back to the comic shelf';
-  back.addEventListener('click', () => $('info-dialog').close());
-  content.append(label, title, teaser, panels, action, sourceLabel, source, back);
+  back.addEventListener('click', () => closeDialog());
+  content.append(label, title, teaser, panels, navigation, reading, action, sourceLabel, source, back);
+  showPanel();
   $('dialog-content').replaceChildren(content);
   $('info-dialog').showModal();
 }
@@ -337,13 +448,18 @@ for (const [value, type] of Object.entries(goalTypes)) {
 for (const sample of sampleGoals) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = sample.title;
-  button.title = `Made-up example: ${sample.description}`;
+  const title = document.createElement('strong');
+  title.textContent = sample.title;
+  const description = document.createElement('span');
+  description.textContent = sample.description;
+  button.append(title, description);
+  button.title = `Suggested goal: ${sample.description}`;
   button.addEventListener('click', () => {
     $('goal-kind').value = sample.kind;
     $('goal-target').value = String(sample.target);
     updateGoalInput();
-    feedback('Example loaded. Press “Plant my goal” to start at zero.');
+    feedback('Idea ready. Press “Plant my goal” to start at zero. Only record things you really do.');
+    $('goal-target').focus();
   });
   $('samples').append(button);
 }
@@ -353,6 +469,8 @@ $('goal-form').addEventListener('submit', event => {
   const goal = { kind: selectedKind, target: Number($('goal-target').value), completed: 0 };
   if (!validGoal(goal)) return feedback('Choose a positive target up to 10,000. Use whole items, or tenths for kWh.', true);
   state.goal = goal;
+  state.goalArchived = false;
+  state.tourDismissed = true;
   persist();
   renderGoal();
   feedback(isGitHubPages ? 'Your goal is planted. Take a safe step, then record what you did. You’ve got this.' : 'Your goal is planted. Ask your guide for one safe first step. You’ve got this.');
@@ -361,45 +479,129 @@ $('goal-form').addEventListener('submit', event => {
 $('log-form').addEventListener('submit', event => {
   event.preventDefault();
   if (busy) return;
-  const before = progress(state.goal);
-  const updated = addProgress(state.goal, Number($('log-amount').value));
+  const updated = recordProgress(state, Number($('log-amount').value));
   if (!updated) return feedback('Enter a positive amount no larger than what is left in your goal.', true);
-  const after = progress(updated);
-  const earned = leavesForProgress(before, after);
-  state.goal = updated;
-  state.leaves += earned;
+  const after = progress(updated.goal);
+  const earned = updated.leaves - state.leaves;
+  state = updated;
   persist();
   renderGoal();
   const leafNote = earned ? ` You earned ${earned} ${earned === 1 ? 'leaf' : 'leaves'} for the comic shelf.` : '';
   feedback(after === 100 ? `100% recorded. Your tree is fully grown—the Growth Shop is open!${leafNote}` : `${after}% recorded. Small steps count.${leafNote}`);
 });
 
+function closeDialog() {
+  stopReading();
+  $('info-dialog').close();
+}
+
 function showDialog(html) {
+  stopReading();
   $('dialog-content').innerHTML = html;
   $('info-dialog').showModal();
 }
 function confirmChange() {
   if (busy) return;
-  showDialog('<h2>A fresh little start?</h2><p>This removes your current goal and its recorded progress from this browser. Your AI privacy warnings will stay. There is no pressure to start over.</p><div class="dialog-actions"><button class="danger-button" id="confirm-change">Clear goal and start again</button><button class="text-button" id="cancel-change">Keep my tree</button></div>');
-  $('cancel-change').addEventListener('click', () => $('info-dialog').close());
+  showDialog('<h2>A fresh little start?</h2><p>This clears only your active goal. Unfinished progress will no longer grow this tree, but your recorded weekly actions, finished forest, leaves, comics, and privacy warnings stay. There is no pressure to start over.</p><div class="dialog-actions"><button class="danger-button" id="confirm-change">Start another goal</button><button class="text-button" id="cancel-change">Keep my tree</button></div>');
+  $('cancel-change').addEventListener('click', () => closeDialog());
   $('confirm-change').addEventListener('click', () => {
-    savingWorks = removeGoal(state);
+    if (busy) return;
     state.goal = null;
+    state.goalArchived = false;
+    persist();
     $('chat-area').replaceChildren();
     $('question').value = '';
     renderGoal();
     renderShop();
     feedback('Choose a new goal when you feel ready.');
-    $('info-dialog').close();
+    closeDialog();
     $('goal-kind').focus();
   });
 }
 $('change-goal').addEventListener('click', confirmChange);
 $('new-goal').addEventListener('click', confirmChange);
-$('close-dialog').addEventListener('click', () => $('info-dialog').close());
-$('how-button').addEventListener('click', () => showDialog('<h2>One goal. A little growth.</h2><ol><li><strong>Plant a goal.</strong> Choose something small and safe. The examples are made up; every new goal starts at zero.</li><li><strong>Ask your guide.</strong> Type a question and press the check mark. Only then does the server ask OpenAI, using your goal and the instructions in BRIEF.md.</li><li><strong>Take a safe step.</strong> Record what you actually did. Your tree grows at 20%, 40%, 60%, 80%, and 100%.</li><li><strong>Open the Growth Shop.</strong> Finish one goal to read three free true stories and collect mini eco comics with leaves earned from your recorded progress.</li></ol><p>The tree is a progress picture, not a real planted tree or proof of pollution prevented. Your goal, leaves, and comics save only in this browser. Chats are not saved by this app.</p><p><strong>Made for small beginnings.</strong> No account, real-money purchases, public rankings, or pressure. You earn one leaf for each 10% of goal progress. After your first tree reaches 100%, the Growth Shop opens and stays open on this computer.</p>'));
+$('close-dialog').addEventListener('click', () => closeDialog());
+$('info-dialog').addEventListener('close', stopReading);
+$('info-dialog').addEventListener('cancel', stopReading);
+$('how-button').addEventListener('click', () => showDialog('<h2>Three steps to a growing garden</h2><ol><li><strong>Pick a goal.</strong> Choose a safe starter idea or set your own target. Every new goal starts at zero.</li><li><strong>Record your actions.</strong> Only add what you actually did. Your tree grows every 20%, and each 10% earns a leaf.</li><li><strong>Grow and discover.</strong> A completed tree stays in your forest and opens the Growth Shop. Read free articles or collect picture comics with leaves.</li></ol><p>Your weekly view keeps different units separate. Badges celebrate milestones, never missed-day streaks. These are symbolic trees, not real trees planted or proof of pollution prevented.</p><p>Use “Reading options & save my progress” for larger text, stronger contrast, or a backup file. Restoring replaces progress after you confirm; privacy warnings stay. Chats are never included.</p><p>The AI answers only when you submit a question with the check mark. Listening to a story uses an available English voice on your device, not AI or your AI credit.</p>'));
 $('sources-button').addEventListener('click', () => showDialog('<h2>Real sources. Small steps.</h2><p>Our guide uses these checked sources, not a live web search. Older figures keep their original dates.</p><ul><li><a href="https://www.epa.gov/facts-and-figures-about-materials-waste-and-recycling/national-overview-facts-and-figures-materials" target="_blank" rel="noopener noreferrer">EPA: everyday waste in the U.S.</a><br>292.4 million tons generated in 2018. This is not a measurement of litter.</li><li><a href="https://www.epa.gov/facts-and-figures-about-materials-waste-and-recycling/plastics-material-specific-data" target="_blank" rel="noopener noreferrer">EPA: plastic recycling</a><br>8.7% of plastic municipal waste recycled in 2018. The rest did not all enter the ocean.</li><li><a href="https://marinedebris.noaa.gov/why-marine-debris-problem/ingestion" target="_blank" rel="noopener noreferrer">NOAA: plastic and wildlife</a><br>Eating plastic can injure animals and block their digestive systems.</li><li><a href="https://www.epa.gov/recycle/preventing-wasted-food-home" target="_blank" rel="noopener noreferrer">EPA: prevent wasted food at home</a><br>Plan around food you have before buying more.</li></ul><p>Existing tools such as Recycle Coach already help people recycle. Our prototype combines a personal goal, a tree, and guidance based on recorded progress. We have not proven it changes habits better than other tools.</p>'));
 
+$('more-trees').addEventListener('click', () => { visibleTrees += 12; renderJourney(); });
+$('dismiss-welcome').addEventListener('click', () => {
+  state.tourDismissed = true;
+  persist();
+  $('welcome-steps').hidden = true;
+  $('how-button').focus();
+});
+$('start-welcome').addEventListener('click', () => {
+  const target = state.goal ? $('goal-card') : $('sample-section');
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (!state.goal) $('samples').querySelector('button').focus({ preventScroll: true });
+  else if (progress(state.goal) < 100) $('log-amount').focus({ preventScroll: true });
+  else $('new-goal').focus({ preventScroll: true });
+});
+for (const [id, preference] of [['large-text', 'largeText'], ['high-contrast', 'highContrast']]) {
+  $(id).addEventListener('change', () => {
+    state.preferences[preference] = $(id).checked;
+    applyReadingOptions();
+    persist();
+  });
+}
+$('export-save').addEventListener('click', () => {
+  const file = new Blob([exportSave(state)], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `de-pollution-save-${localDateKey()}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('backup-feedback').textContent = 'Save file prepared. Check your browser’s downloads and keep it somewhere safe.';
+});
+$('import-save').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file || busy) return;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Choose a De-Pollution save smaller than 2 MB.');
+    const text = await file.text();
+    const restored = parseSave(text, state);
+    if (busy) {
+      $('backup-feedback').textContent = 'Please wait until your guide has finished before restoring a save.';
+      return;
+    }
+    showDialog('<h2>Restore this garden?</h2><p id="restore-summary"></p><p>This replaces your current goal, forest, weekly records, leaves, comics, and reading settings. Download your current save first if you want to keep it. AI privacy warnings cannot be removed by restoring.</p><div class="dialog-actions"><button class="danger-button" id="confirm-restore">Replace my progress</button><button class="secondary-button" id="cancel-restore">Keep my current garden</button></div>');
+    $('restore-summary').textContent = `${restored.completedGoals.length} finished trees, ${restored.leaves} leaves, and ${restored.ownedComics.length} comics. ${restored.goal ? `${goalTypes[restored.goal.kind].label}: ${restored.goal.completed} of ${restored.goal.target} ${goalTypes[restored.goal.kind].unit}.` : 'No active goal.'}`;
+    $('cancel-restore').addEventListener('click', () => {
+      closeDialog();
+      $('backup-feedback').textContent = 'Restore canceled. Your garden has not changed.';
+    });
+    $('confirm-restore').addEventListener('click', () => {
+      if (busy) return;
+      const next = parseSave(text, { ...state, privacyStrikes: Math.max(state.privacyStrikes, loadState().state.privacyStrikes) });
+      if (!saveState(next)) {
+        $('backup-feedback').textContent = 'Browser saving is unavailable. Nothing was replaced. Keep your save file and try again when saving works.';
+        closeDialog();
+        return;
+      }
+      state = next;
+      savingWorks = true;
+      visibleTrees = 12;
+      $('chat-area').replaceChildren();
+      $('question').value = '';
+      chatFeedback('');
+      comicFeedback('');
+      feedback('Your saved garden is back.');
+      applyReadingOptions();
+      renderGoal();
+      closeDialog();
+      $('backup-feedback').textContent = 'Garden restored. Your privacy warnings were kept.';
+    });
+  } catch {
+    $('backup-feedback').textContent = 'This file could not be restored. Choose a valid De-Pollution save under 2 MB. Your current garden has not changed.';
+  }
+});
 $('question').addEventListener('input', updateChatControls);
 document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {
   $('question').value = button.dataset.prompt;
@@ -538,6 +740,16 @@ async function checkConfig() {
   }
   updateChatControls();
 }
+applyReadingOptions();
 updateGoalInput();
 renderGoal();
 checkConfig();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderJourney(); });
+window.addEventListener('storage', event => {
+  if (event.key !== null && event.key !== 'de-pollution-v1') return;
+  const warnings = loadState().state.privacyStrikes;
+  if (warnings > state.privacyStrikes) {
+    state.privacyStrikes = warnings;
+    updateChatControls();
+  }
+});

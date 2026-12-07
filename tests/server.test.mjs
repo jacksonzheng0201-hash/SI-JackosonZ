@@ -77,8 +77,13 @@ test('comic pictures load on local and hosted paths without opening arbitrary fi
       for (const prefix of ['', '/public']) {
         const response = await send(`${app.base}${prefix}${panel.image.slice(1)}`, { headers });
         assert.equal(response.status, 200);
-        assert.match(response.headers.get('content-type'), /^image\/jpeg/);
-        assert.equal(Buffer.from(await response.arrayBuffer()).readUInt16BE(0), 0xffd8);
+        if (panel.image.endsWith('.svg')) {
+          assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
+          assert.match(await response.text(), /<svg\b/);
+        } else {
+          assert.match(response.headers.get('content-type'), /^image\/jpeg/);
+          assert.equal(Buffer.from(await response.arrayBuffer()).readUInt16BE(0), 0xffd8);
+        }
       }
     }
     for (const path of ['/images/.env', '/public/images/not-a-picture.jpg']) {

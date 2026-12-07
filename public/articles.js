@@ -86,4 +86,37 @@ export const comics = [
     action: 'Try this: with an adult, choose a safe cleanup spot and leave dangerous or unknown trash alone.',
     source: { title: 'NOAA · Ingestion: When Animals Eat Marine Debris', url: 'https://marinedebris.noaa.gov/why-marine-debris-problem/ingestion' },
   },
+  {
+    id: 'water-wise-comic', issue: '04', title: 'The Tap Takes a Break',
+    teaser: 'Brush, pause, and let the tap rest!', price: 4, color: 'sage',
+    panels: [
+      { title: 'Ready to brush', image: './images/water-1.svg', alt: 'A child with a bun holds a toothbrush beside a running bathroom tap and reaches for the handle.', text: 'Mia had a toothbrush ready. The tap was still running. “You can take a break while I brush!”' },
+      { title: 'Off while brushing', image: './images/water-2.svg', alt: 'Mia brushes with a peach toothbrush beside the closed tap; no water is running into the sink.', text: 'Click! Mia turned the tap off and kept brushing. EPA WaterSense recommends turning off the tap while brushing teeth.' },
+      { title: 'Clean teeth, same care', image: './images/water-3.svg', alt: 'Mia smiles with a rinsing cup beside the closed tap, with the toothbrush back in its holder.', text: 'Mia used water when needed, then left the tap off. Saving water never means skipping or rushing handwashing with soap and water.' },
+    ],
+    action: 'Try this: turn off the tap while brushing, but wash your hands as usual. Ask an adult about leaks; never try plumbing repairs. This is a habit, not a new measurable goal: do not log guessed litres or kWh.',
+    source: { title: 'EPA WaterSense · Start Saving', url: 'https://www.epa.gov/watersense/start-saving' },
+  },
+  {
+    id: 'toy-repair-comic', issue: '05', title: 'One More Ride',
+    teaser: 'A little toy gets another adventure.', price: 5, color: 'peach',
+    panels: [
+      { title: 'Park it and ask', image: './images/repair-1.svg', alt: 'A child points to a wooden toy truck and its detached wheel on a table while an adult checks it.', text: 'Noor parked the wooden truck. A wheel had come loose! “Can it play again?” Noor asked an adult and left the loose part alone.' },
+      { title: 'Grown-up repair time', image: './images/repair-2.svg', alt: 'An adult uses a screwdriver to secure the wooden truck wheel while Noor watches with hands away from the tool.', text: 'The adult handled the tools and fixed the non-electric toy. Noor watched. EPA recommends maintaining and repairing things so they need replacing less often.' },
+      { title: 'Safe, then roll!', image: './images/repair-3.svg', alt: 'After the repair, Noor rolls the truck along a play mat while the adult smiles and gives a thumbs-up.', text: 'The adult checked the truck and said it was safe. Noor rolled it along a pretend road. Now the same toy was really being used again!' },
+    ],
+    action: 'Try this: ask an adult to check a non-electric toy. Leave tools, batteries, sharp broken toys and repairs to adults; never try electrical repairs. Count a reuse only after an adult approves the safe repair and you actually play with the toy again.',
+    source: { title: 'EPA · Reducing and Reusing Basics (2016 archive)', url: 'https://19january2017snapshot.epa.gov/recycle/reducing-and-reusing-basics_.html' },
+  },
+  {
+    id: 'school-reuse-comic', issue: '06', title: 'The Pencil-Case Comeback',
+    teaser: 'Old supplies, brand-new ideas!', price: 4, color: 'sand',
+    panels: [
+      { title: 'Look before buying', image: './images/school-1.svg', alt: 'A curly-haired child opens a cupboard and finds a sage pencil case, a peach notebook and colourful crayons.', text: 'Before shopping, Kit looked in the cupboard. A pencil case, crayons and a notebook were waiting. “What can I use again?”' },
+      { title: 'Sort a little treasure', image: './images/school-2.svg', alt: 'Kit sorts crayons beside the open pencil case and a notebook with a blank page, all without name labels.', text: 'The crayons still coloured, and the notebook had blank pages. EPA suggests checking old school supplies because many can be reused or recycled.' },
+      { title: 'Make something new', image: './images/school-3.svg', alt: 'Kit draws a green leaf on a spare notebook page with a reused crayon, beside the same pencil case and a plain backpack.', text: 'Kit drew a leaf on a spare page and packed the same pencil case. A new idea did not need all-new supplies!' },
+    ],
+    action: 'Try this: choose safe supplies you already own and use them again before buying more. Count reuse only after actual use. Keep names, school details and other personal information out of photos or posts.',
+    source: { title: 'EPA · What You Can Do', url: 'https://www.epa.gov/recycle/what-you-can-do' },
+  },
 ];

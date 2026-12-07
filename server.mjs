@@ -12,9 +12,9 @@ const root = new URL('./', import.meta.url);
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
-  ...['app', 'goals', 'storage', 'privacy', 'articles'].map(name => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
+  ...['app', 'goals', 'storage', 'privacy', 'articles', 'reading'].map(name => [`/${name}.js`, [`${name}.js`, 'text/javascript']]),
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
-  ...comics.flatMap(comic => comic.panels.map(panel => [panel.image.slice(1), [panel.image.slice(2), 'image/jpeg']])),
+  ...comics.flatMap(comic => comic.panels.map(panel => [panel.image.slice(1), [panel.image.slice(2), panel.image.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg']])),
 ]);
 const unavailable = 'The AI could not answer. Please ask a trusted adult to check the MindDo sign-in settings in .env, the model in NOTES.md, and your internet connection, then try again.';
 const providerFailure = error => error instanceof KeygenError ? error.message : unavailable;

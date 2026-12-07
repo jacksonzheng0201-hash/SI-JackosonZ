@@ -31,6 +31,16 @@
       <div><p class="eyebrow"><span class="tiny-line"></span> LITTLE ACTIONS, LASTING HABITS</p><h1 id="page-title">Less waste.<br><em>More possibility.</em></h1><p class="intro-description">Make one small change. Get a little guidance.<br>Watch something good grow.</p></div>
       <div class="intro-note"><span class="note-number">01 / YOUR OWN LITTLE IMPACT GARDEN</span><p>You don’t have to change<br>the world in a day.</p><span>Start with one thing you can do today.</span><svg class="note-sprig" viewBox="0 0 72 90" aria-hidden="true"><path d="M36 84V21M36 59C8 62 6 35 6 35c25 0 30 24 30 24ZM36 40c0-22 27-29 27-29 3 25-27 29-27 29ZM36 74c0-22 27-28 27-28 3 25-27 28-27 28"/></svg></div>
     </section>
+    <section class="welcome-steps" id="welcome-steps" aria-labelledby="welcome-title" hidden>
+      <div class="section-title"><h2 id="welcome-title">Your first little adventure</h2><button class="text-button" id="dismiss-welcome">Got it</button></div>
+      <ol><li><strong>1. Pick a goal</strong><span>Choose one small, safe idea below.</span></li><li><strong>2. Record your actions</strong><span>Only add what you really did.</span></li><li><strong>3. Grow and discover</strong><span>A full tree opens stories and comics.</span></li></ol>
+      <button class="primary-button" id="start-welcome">Help me choose a goal</button>
+    </section>
+    <details class="garden-settings" id="garden-settings">
+      <summary>Reading options &amp; save my progress</summary>
+      <div class="settings-content"><fieldset><legend>Make it easier to read</legend><label><input type="checkbox" id="large-text"> Larger text</label><label><input type="checkbox" id="high-contrast"> Stronger contrast</label></fieldset>
+      <div class="backup-options"><h2>Keep a spare copy</h2><p>Download your garden, leaves, comics, and settings. No chats or keys. Keep the file somewhere safe; anyone with it can read your progress.</p><div class="backup-buttons"><button class="secondary-button" id="export-save">Download my save</button><label class="secondary-button file-button">Restore a save<input id="import-save" type="file" accept=".json,application/json"></label></div><p id="backup-feedback" role="status"></p></div></div>
+    </details>
     <div class="workspace">
       <section class="garden-column" id="garden" aria-label="Your goal and tree">
         <article class="garden-card">
@@ -73,9 +83,9 @@
         <article class="goal-card" id="goal-card">
           <div class="section-number">01</div><div class="goal-content"><div class="section-title"><h2 id="goal-form-title">Choose your small change</h2><button class="text-button" id="change-goal" hidden>Change goal</button></div>
             <form id="goal-form"><div class="goal-inputs"><label>I'd like to<select id="goal-kind" name="kind"></select></label><label class="number-label">My target<input id="goal-target" name="target" type="number" min="1" max="10000" step="1" value="10" required inputmode="decimal"></label><span class="unit-label" id="target-unit">items</span><button class="primary-button" type="submit">Plant my goal <svg class="icon small"><use href="#i-arrow"/></svg></button></div><p class="input-hint" id="goal-hint"></p></form>
-            <div id="sample-section"><p class="sample-label">NEED AN IDEA? TRY A MADE-UP EXAMPLE</p><div class="sample-list" id="samples"></div></div>
+            <div id="sample-section"><p class="sample-label">PICK A SAFE STARTER IDEA · EVERY GOAL STARTS AT ZERO</p><div class="sample-list" id="samples"></div></div>
             <form id="log-form" hidden><p class="log-intro">Done a little good? Add what you actually did.</p><div class="log-inputs"><label for="log-amount" class="sr-only">Amount to add</label><input id="log-amount" type="number" min="1" step="1" value="1" required inputmode="decimal"><span id="log-unit">items</span><button type="submit" class="primary-button">Add progress <svg class="icon small"><use href="#i-check"/></svg></button></div><p class="input-hint" id="log-hint"></p></form>
-            <div class="complete-message" id="complete-message" hidden><h3>Look what you grew.</h3><p>Your first tree is fully grown, and the Growth Shop below is open. Take a moment—there’s no rush to plant another goal.</p><button class="text-button" id="new-goal">Plant another goal <svg class="icon small"><use href="#i-arrow"/></svg></button></div>
+            <div class="complete-message" id="complete-message" hidden><h3>Look what you grew.</h3><p>This tree has joined your forest, and the Growth Shop below is open. Take a moment—there’s no rush to plant another goal.</p><button class="text-button" id="new-goal">Plant another goal <svg class="icon small"><use href="#i-arrow"/></svg></button></div>
             <p id="goal-feedback" class="feedback" role="status"></p>
           </div>
         </article>
@@ -98,7 +108,12 @@
         <section class="safety-note"><svg class="icon"><use href="#i-shield"/></svg><div><h3>Good for the planet. Safe for you.</h3><p>Clean up with a trusted adult. Leave sharp or unknown trash alone. Check local recycling rules. Small, safe steps always come first.</p><button class="text-button" id="sources-button">The facts behind the garden <svg class="icon small"><use href="#i-arrow"/></svg></button></div></section>
       </aside>
     </div>
-    <section class="shop-card" aria-labelledby="shop-title">
+    <section class="journey-card" aria-labelledby="journey-title">
+      <div class="section-title"><div><p class="eyebrow">YOUR SMALL STEPS, KEPT TOGETHER</p><h2 id="journey-title">Look how far you’ve grown</h2></div></div>
+      <div class="journey-grid"><section aria-labelledby="week-title"><h3 id="week-title">Your last 7 days</h3><p class="section-note">Only actions you record from this update onward appear here. Different units stay separate.</p><div id="weekly-progress"></div></section><section aria-labelledby="badges-title"><h3 id="badges-title">Little milestones</h3><p class="section-note">Yours to keep. No streaks, rankings, or missed-day penalties.</p><ul class="badge-list" id="badge-list"></ul></section></div>
+      <section class="forest-section" aria-labelledby="forest-title"><div class="section-title"><h3 id="forest-title">Your little forest</h3><span id="forest-count"></span></div><p class="section-note">Each tree is a completed goal, not a real tree planted. Older saved trees may not have a date.</p><p id="forest-empty">Your first tree will live here when you finish a goal.</p><ul class="forest-list" id="forest-list"></ul><button class="secondary-button" id="more-trees" hidden>Show more trees</button></section>
+    </section>
+    <section class="shop-card" id="shop" aria-labelledby="shop-title">
       <div class="shop-heading"><span class="guide-mark shop-mark" aria-hidden="true">📚</span><div><p class="eyebrow">THE GROWTH SHOP</p><h2 id="shop-title">Read, learn, and collect eco comics</h2></div><span class="shop-state" id="shop-state">Locked</span></div>
       <p class="shop-description" id="shop-description">Free true stories and little green comics are waiting. Your first fully grown tree opens the door.</p>
       <div class="article-shelf" id="article-shelf"></div>

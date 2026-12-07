@@ -43,3 +43,62 @@ export function addProgress(goal, quantity) {
   if (Math.abs(quantity / step - Math.round(quantity / step)) > 0.000001) return null;
   return validGoal(updated) ? updated : null;
 }
+
+export function localDateKey(date = new Date()) {
+  if (!(date instanceof Date) || !Number.isFinite(date.getTime()) || date.getFullYear() < 0 || date.getFullYear() > 9999) {
+    throw new Error('Invalid date.');
+  }
+  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function recordProgress(state, quantity, now = new Date()) {
+  if (!state || state.goalArchived || !validGoal(state.goal) || state.goal.completed === state.goal.target) return null;
+  const updated = addProgress(state.goal, quantity);
+  if (!updated) return null;
+  const amount = Math.round(quantity * 10) / 10;
+  if (amount <= 0 || updated.completed <= state.goal.completed) return null;
+  let date;
+  try {
+    date = localDateKey(now);
+  } catch {
+    return null;
+  }
+  const activities = state.activities ?? [];
+  const existing = activities.find(entry => entry.date === date && entry.kind === updated.kind);
+  const total = Math.round(((existing?.amount ?? 0) + amount) * 10) / 10;
+  const leaves = (state.leaves ?? 0) + leavesForProgress(progress(state.goal), progress(updated));
+  if (!Number.isSafeInteger(leaves) || leaves < 0 || !Number.isFinite(total) || total > Math.floor(Number.MAX_SAFE_INTEGER / 10)) return null;
+  const activity = { date, kind: updated.kind, amount: total };
+  const complete = updated.completed === updated.target;
+  const completedGoals = state.completedGoals ?? [];
+  return {
+    ...state,
+    goal: { kind: updated.kind, target: updated.target, completed: updated.completed },
+    leaves,
+    activities: existing ? activities.map(entry => entry === existing ? activity : entry) : [...activities, activity],
+    completedGoals: complete ? [...completedGoals, { kind: updated.kind, target: updated.target, date }] : completedGoals,
+    goalArchived: complete,
+    shopUnlocked: state.shopUnlocked === true || complete || completedGoals.length > 0,
+  };
+}
+
+export function weeklyProgress(state, now = new Date()) {
+  localDateKey(now);
+  const day = new Date(now.getTime());
+  // Walk local calendar days at noon, not 24-hour intervals across DST.
+  day.setHours(12, 0, 0, 0);
+  day.setDate(day.getDate() - 6);
+  const days = [];
+  for (let index = 0; index < 7; index++) {
+    days.push({ date: localDateKey(day), totals: { litter: 0, materials: 0, food: 0, electricity: 0, prevention: 0 } });
+    day.setDate(day.getDate() + 1);
+  }
+  const byDate = new Map(days.map(entry => [entry.date, entry.totals]));
+  for (const activity of state?.activities ?? []) {
+    const totals = byDate.get(activity.date);
+    if (totals && Object.hasOwn(totals, activity.kind) && Number.isFinite(activity.amount) && activity.amount > 0) {
+      totals[activity.kind] = Math.round((totals[activity.kind] + activity.amount) * 10) / 10;
+    }
+  }
+  return days;
+}
