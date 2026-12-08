@@ -204,6 +204,9 @@ function applyReadingOptions() {
 function articleCard(article) {
   const card = document.createElement('article');
   card.className = `article-card color-${article.color}`;
+  const cover = document.createElement('div');
+  cover.className = 'story-cover';
+  cover.append(storyPicture(article.cover));
   const heading = document.createElement('div');
   heading.className = 'article-card-heading';
   const icon = document.createElement('span');
@@ -227,7 +230,7 @@ function articleCard(article) {
   open.textContent = state.shopUnlocked ? 'Read the story' : 'Locked until your first tree is grown';
   open.disabled = !state.shopUnlocked;
   open.addEventListener('click', () => openArticle(article));
-  card.append(heading, preview, open);
+  card.append(cover, heading, preview, open);
   return card;
 }
 
@@ -301,7 +304,7 @@ function leafEmoji() {
   return leaf;
 }
 
-function comicPicture(panel) {
+function storyPicture(panel) {
   const image = document.createElement('img');
   image.className = 'comic-picture';
   image.src = panel.image;
@@ -318,11 +321,11 @@ function comicCard(comic) {
   const card = document.createElement('article');
   card.className = `comic-card color-${comic.color}${owned ? ' owned' : ''}`;
   const cover = document.createElement('div');
-  cover.className = 'comic-cover';
+  cover.className = 'story-cover';
   const issue = document.createElement('span');
   issue.className = 'comic-issue';
   issue.textContent = `PICTURE STORY ${comic.issue}`;
-  cover.append(comicPicture(comic.panels[1]), issue);
+  cover.append(storyPicture(comic.panels[1]), issue);
   const title = document.createElement('h4');
   title.textContent = comic.title;
   const teaser = document.createElement('p');
@@ -408,7 +411,7 @@ function openComic(comic) {
     const heading = document.createElement('h3');
     heading.textContent = `${index + 1}. ${panel.title}`;
     body.append(heading, articleParagraph(panel.text));
-    const picture = comicPicture(panel);
+    const picture = storyPicture(panel);
     picture.loading = 'eager';
     frame.append(picture, body);
     panels.replaceChildren(frame);

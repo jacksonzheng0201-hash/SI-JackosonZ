@@ -15,6 +15,7 @@ export const articles = [
     id: 'bag-comeback', category: 'REUSE & REPEAT', title: 'Give your bag a comeback',
     preview: 'The next small win might already be in your cupboard.',
     color: 'sage', emoji: '🛍️',
+    cover: { image: './images/bag-2.jpg', alt: 'At the market, a child and an adult fill a reusable green bag with vegetables and bread.' },
     paragraphs: [
       'Your everyday bag can have another adventure. Before you head out with your family, check whether a bag you already own can do the job. A small habit starts with remembering one thing.',
       'Here is why paying attention matters: EPA reports that only 8.7% of U.S. plastic municipal waste was recycled in 2018. That figure is for all plastic in this waste category, not just bags. It does not mean the rest ended up in the ocean.',
@@ -28,6 +29,7 @@ export const articles = [
     id: 'leftover-remix', category: 'LESS WASTE, MORE POSSIBILITY', title: 'The great leftover remix',
     preview: 'Before you buy more, discover what your kitchen already has.',
     color: 'peach', emoji: '🥗',
+    cover: { image: './images/lunch-2.jpg', alt: 'An adult fills a turquoise lunch box with rice and vegetables while a child helps plan lunch.' },
     paragraphs: [
       'A little planning can give food a second chance to become a meal—not trash. You do not need a perfect kitchen or an expensive recipe. Start by looking at what is already there with a trusted adult.',
       'EPA recommends checking your refrigerator, freezer, and pantry before shopping. Plan meals around food that needs using, then write a shopping list with the quantities you need. This can help avoid buying food you will not use.',
@@ -41,6 +43,7 @@ export const articles = [
     id: 'little-cleanup', category: 'SMALL STEPS, REAL CARE', title: 'Be a good neighbor to wildlife',
     preview: 'A safer, cleaner space begins with one careful action.',
     color: 'sand', emoji: '🐦',
+    cover: { image: './images/litter-2.jpg', alt: 'With an adult holding a bag, a child uses gloves and a litter grabber to collect a bottle.' },
     paragraphs: [
       'You share the world with birds, fish, and many other animals. Caring for the places around you is one way to be a good neighbor. You do not have to clean a whole park to begin.',
       'NOAA explains that animals can mistake plastic for food. Eating it can cause injuries and block their digestive systems. Many plastics break into smaller pieces that animals can swallow, so litter matters even when it is small.',

@@ -167,6 +167,22 @@ test('all shop articles are unique, linked, and ready for every goal', () => {
   }
 });
 
+test('free story covers reuse the matching comic illustrations with accessible descriptions', async () => {
+  const expectedCovers = {
+    'bag-comeback': './images/bag-2.jpg',
+    'leftover-remix': './images/lunch-2.jpg',
+    'little-cleanup': './images/litter-2.jpg',
+  };
+  assert.equal(articles.length, Object.keys(expectedCovers).length);
+  for (const article of articles) {
+    assert.equal(article.cover.image, expectedCovers[article.id]);
+    assert.ok(comics.some(comic => comic.panels[1].image === article.cover.image));
+    assert.ok(article.cover.alt.length > 20);
+    const bytes = await readFile(new URL(`../public/${article.cover.image.slice(2)}`, import.meta.url));
+    assert.equal(bytes.readUInt16BE(0), 0xffd8);
+  }
+});
+
 test('every comic has three distinct local pictures with descriptive alternative text', async () => {
   const pictures = comics.flatMap(comic => comic.panels.map(panel => panel.image));
   assert.equal(comics.length, 6);
